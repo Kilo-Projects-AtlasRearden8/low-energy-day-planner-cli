@@ -16,6 +16,7 @@ Usage:
   python3 low_energy_planner.py add "Shower" --energy low --step "Turn on water" --step "Step in"
   python3 low_energy_planner.py list
   python3 low_energy_planner.py next
+  python3 low_energy_planner.py advance 1
   python3 low_energy_planner.py done 1
   python3 low_energy_planner.py rest
 """
@@ -46,11 +47,18 @@ def _new_id(tasks: list[dict[str, Any]]) -> int:
 
 
 def load_tasks(path: str = DATA_FILE) -> list[dict[str, Any]]:
-    """Load tasks from the local JSON storage file."""
+    """Load tasks from the local JSON storage file.
+
+    Returns an empty list when the file is missing or contains invalid
+    JSON so a tired user is never greeted with a traceback.
+    """
     if not os.path.exists(path):
         return []
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
     if not isinstance(data, list):
         return []
     return data
@@ -140,6 +148,30 @@ def mark_done(task_id: int, path: str = DATA_FILE) -> dict[str, Any] | None:
     return None
 
 
+def advance_step(task_id: int, path: str = DATA_FILE) -> dict[str, Any] | None:
+    """Advance a task to its next small step.
+
+    Increments ``step_index``. When the last step was already current,
+    marks the task done instead. Returns the updated task or None when
+    the task is not found.
+    """
+    tasks = load_tasks(path)
+    for task in tasks:
+        if int(task.get("id", 0)) != task_id:
+            continue
+        steps = task.get("steps") or []
+        idx = int(task.get("step_index", 0))
+        if idx >= len(steps):
+            task["done"] = True
+        else:
+            task["step_index"] = idx + 1
+            if task["step_index"] >= len(steps):
+                task["done"] = True
+        save_tasks(tasks, path)
+        return task
+    return None
+
+
 def rest_reminder(minutes: int = 5) -> str:
     """Return a rest reminder message. Local-first, no notifications."""
     return (
@@ -184,6 +216,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("list", help="list tasks sorted by energy level")
     sub.add_parser("next", help="show the next tiny step")
+
+    p_advance = sub.add_parser("advance", help="move to the next small step of a task")
+    p_advance.add_argument("id", type=int, help="task id")
 
     p_done = sub.add_parser("done", help="mark a task as done")
     p_done.add_argument("id", type=int, help="task id")
@@ -232,6 +267,24 @@ def main(argv: list[str] | None = None) -> int:
             f"\"{step['task']}\" ({step['step_index'] + 1}/{step['total_steps']}):\n"
             f"  {step['step']}"
         )
+        return 0
+
+    if args.command == "advance":
+        task = advance_step(args.id)
+        if task is None:
+            print(f"error: task #{args.id} not found", file=sys.stderr)
+            return 1
+        steps = task.get("steps") or []
+        idx = int(task.get("step_index", 0))
+        if task.get("done"):
+            print(
+                f"task #{task['id']} \"{task['title']}\" is complete — all steps done."
+            )
+        else:
+            print(
+                f"advanced task #{task['id']} [{task['energy']}] \"{task['title']}\" "
+                f"to step {idx + 1}/{len(steps)}: {steps[idx]}"
+            )
         return 0
 
     if args.command == "done":

@@ -109,6 +109,41 @@ def test_add_rejects_bad_energy():
     raise AssertionError("expected ValueError for bad energy")
 
 
+def test_advance_moves_to_next_step(tmp_path):
+    data_file = str(tmp_path / "tasks.json")
+    lep.add_task("Shower", "low", ["Turn on water", "Step in"], path=data_file)
+    advanced = lep.advance_step(1, path=data_file)
+    assert advanced is not None
+    assert advanced["step_index"] == 1
+    assert advanced["done"] is False
+
+
+def test_advance_marks_done_on_last_step(tmp_path):
+    data_file = str(tmp_path / "tasks.json")
+    lep.add_task("Breathe", "low", ["Inhale", "Exhale"], path=data_file)
+    lep.advance_step(1, path=data_file)
+    advanced = lep.advance_step(1, path=data_file)
+    assert advanced is not None
+    assert advanced["done"] is True
+
+
+def test_advance_returns_none_for_missing_task(tmp_path):
+    data_file = str(tmp_path / "tasks.json")
+    assert lep.advance_step(999, path=data_file) is None
+
+
+def test_load_tasks_handles_missing_file(tmp_path):
+    missing = str(tmp_path / "does_not_exist.json")
+    assert lep.load_tasks(path=missing) == []
+
+
+def test_load_tasks_handles_corrupt_json(tmp_path):
+    data_file = str(tmp_path / "bad.json")
+    with open(data_file, "w", encoding="utf-8") as f:
+        f.write("{not valid json")
+    assert lep.load_tasks(path=data_file) == []
+
+
 def test_rest_reminder_message():
     msg = lep.rest_reminder(5)
     assert "Rest reminder" in msg
